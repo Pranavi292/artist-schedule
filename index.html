@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Artist Payment Schedule — Auto-Calculator</title>
+  <style>
+    :root{
+      --bg:#f6f7fb; --panel:#ffffff; --text:#111827; --muted:#6b7280; --accent:#111827; --border:#e5e7eb;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text)}
+    .wrap{max-width:1100px;margin:auto;padding:24px}
+    h1{font-size: clamp(1.25rem, 2.5vw, 1.8rem);margin:.2rem 0 .5rem}
+    h2{font-size:1.1rem;margin:0}
+    .muted{color:var(--muted)}
+    .grid{display:grid;gap:16px}
+    .g-3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+    .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.04);padding:16px}
+    label{font-size:.9rem;font-weight:600;display:block;margin:0 0 6px}
+    input, textarea, select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:white;font-size:1rem}
+    input[readonly]{background:#fbfbfb;color:#374151}
+    table{width:100%;border-collapse:collapse}
+    th, td{padding:10px 12px;border-top:1px solid var(--border);vertical-align:top}
+    thead th{background:#f3f4f6;text-align:left}
+    tfoot td{background:#f9fafb;font-weight:700}
+    .right{text-align:right}
+    .btnrow{display:flex;gap:10px;flex-wrap:wrap}
+    .btn{appearance:none;border:1px solid var(--accent);background:var(--accent);color:white;border-radius:12px;padding:10px 14px;font-weight:600;cursor:pointer}
+    .btn.secondary{background:white;color:var(--accent)}
+    .danger{color:#b91c1c}
+    .ok{color:#065f46}
+    .small{font-size:.85rem}
+    .hidden{display:none}
+    @media print{ .btnrow{display:none} body{background:white} .card,.wrap{box-shadow:none;border:0}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Artist Payment Schedule — Auto-Calculator</h1>
+      <p class="muted small">Enter the <strong>Total Project Budget</strong> to auto-populate all milestone payments. HP1 honorarium is optional and not part of contract totals.</p>
+    </header>
+
+    <section class="grid g-3" id="top-inputs">
+      <div class="card">
+        <label for="projectTitle">Project Title</label>
+        <input id="projectTitle" placeholder="Chelsea Flood Wall" value="Chelsea Flood Wall" />
+      </div>
+      <div class="card">
+        <label for="fiscalYear">Fiscal Year</label>
+        <input id="fiscalYear" placeholder="FY25" value="FY25" />
+      </div>
+      <div class="card">
+        <label for="totalBudget">Total Project Budget (USD)</label>
+        <input id="totalBudget" type="number" step="100" min="0" placeholder="e.g., 260000" />
+        <div class="small muted" id="totalCheck"></div>
+      </div>
+    </section>
+
+    <section class="grid g-3" style="margin-top:16px">
+      <div class="card">
+        <div class="muted small">Derived Budget</div>
+        <h2>Design Budget (25%)</h2>
+        <input id="designBudget" readonly />
+      </div>
+      <div class="card">
+        <div class="muted small">Derived Budget</div>
+        <h2>Fabrication Budget (75%)</h2>
+        <input id="fabricationBudget" readonly />
+      </div>
+      <div class="card">
+        <div class="muted small">Contract Payments Total</div>
+        <h2>Should equal Total Budget</h2>
+        <input id="contractTotal" readonly />
+        <div id="matchMsg" class="small"></div>
+      </div>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <h2>Payment Schedule by Benchmark</h2>
+        <div class="btnrow">
+          <button class="btn" onclick="window.print()">Print / Save PDF</button>
+          <button class="btn secondary" onclick="downloadCSV()">Download CSV</button>
+          <button class="btn" onclick="saveToSheet()" id="saveBtn">Save to Google Sheet</button>
+        </div>
+      </div>
+      <div style="overflow:auto;margin-top:8px">
+        <table id="scheduleTable">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Benchmark</th>
+              <th>Trigger</th>
+              <th>Bucket</th>
+              <th class="right">% of Bucket</th>
+              <th class="right">≈ % of Total</th>
+              <th class="right">Amount (USD)</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+          <tfoot>
+            <tr>
+              <td colspan="6">Contract Payments Total</td>
+              <td class="right" id="tfootContract"></td>
+            </tr>
+            <tr>
+              <td colspan="6">Honorarium (HP1, not part of contract)</td>
+              <td class="right">
+                <input id="hp1" type="number" step="50" min="0" placeholder="0.00" oninput="recalc()" />
+              </td>
+            </tr>
+            <tr>
+              <td colspan="6">Grand Total (Contract + Honorarium)</td>
+              <td class="right" id="tfootGrand"></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p class="small muted" style="margin-top:10px">
+        Template: Design = 25% of Total; Fabrication = 75% of Total. DP1 25%, DP2 40%, DP3 30%, DP4 5% of Design. CP1 45%, CP2 25%, CP3 25%, CP4 5% of Fabrication. HP1 varies; excluded from contract total.
+      </p>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <label for="notes">Notes</label>
+      <textarea id="notes" rows="5" placeholder="Add PO numbers, vendor IDs, routing instructions, etc."></textarea>
+    </section>
+
+    <section id="toast" class="card hidden" style="margin-top:12px"></section>
+  </div>
+
+  <script>
+    const fmt = new Intl.NumberFormat(undefined,{style:'currency',currency:'USD'});
+    const byId = (id)=>document.getElementById(id);
+
+    const blueprint = [
+      {code:'HP1', benchmark:'Design Proposal', trigger:'After selection committee approval', bucket:'— (Honorarium)', pBucket:null, pTotal:null, honorarium:true},
+      // Design phase (25% of total)
+      {code:'DP1', benchmark:'Contract Artist', trigger:'Contract signed, W9 on file, invoice received', bucket:'Design Budget', pBucket:25, pTotal:6.25, key:'dp1'},
+      {code:'DP2', benchmark:'Schematic Design', trigger:'Schematic design approved by PAOC', bucket:'Design Budget', pBucket:40, pTotal:10, key:'dp2'},
+      {code:'DP3', benchmark:'Final Design', trigger:'Final design approved by PAOC', bucket:'Design Budget', pBucket:30, pTotal:7.5, key:'dp3'},
+      {code:'DP4', benchmark:'Final Acceptance', trigger:'Project closeout and acceptance', bucket:'Design Budget', pBucket:5, pTotal:1.25, key:'dp4'},
+      // Fabrication phase (75% of total)
+      {code:'CP1', benchmark:'Start Fabrication', trigger:'Final design approval; authorization to begin fabrication', bucket:'Fabrication Budget', pBucket:45, pTotal:33.75, key:'cp1'},
+      {code:'CP2', benchmark:'50% Fabrication Complete', trigger:'Approved at 50% fabrication progress', bucket:'Fabrication Budget', pBucket:25, pTotal:18.75, key:'cp2'},
+      {code:'CP3', benchmark:'100% Fabrication Complete', trigger:'Approved at 100% fabrication completion', bucket:'Fabrication Budget', pBucket:25, pTotal:18.75, key:'cp3'},
+      {code:'CP4', benchmark:'Final Acceptance', trigger:'Artwork installed, exit survey submitted, project added to public art inventory', bucket:'Fabrication Budget', pBucket:5, pTotal:3.75, key:'cp4'},
+    ];
+
+    const tbody = byId('tbody');
+
+    function buildTable(){
+      tbody.innerHTML = '';
+      for(const row of blueprint){
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${row.code}</strong></td>
+          <td>${row.benchmark}</td>
+          <td>${row.trigger}</td>
+          <td>${row.bucket}</td>
+          <td class="right">${row.pBucket!=null ? row.pBucket.toFixed(2)+'%' : '—'}</td>
+          <td class="right">${row.pTotal!=null ? row.pTotal.toFixed(2)+'%' : '—'}</td>
+          <td class="right ${row.honorarium ? '' : 'amount-cell'}" data-key="${row.key||''}">${row.honorarium ? '<span class="muted small">Enter below</span>' : '—'}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function recalc(){
+      const total = Number(byId('totalBudget').value)||0;
+      const d = total*0.25;
+      const f = total*0.75;
+
+      byId('designBudget').value = d ? fmt.format(d) : '';
+      byId('fabricationBudget').value = f ? fmt.format(f) : '';
+
+      let contractSum = 0;
+      const cells = tbody.querySelectorAll('.amount-cell');
+      for(const cell of cells){
+        const key = cell.getAttribute('data-key');
+        let amount = 0;
+        switch(key){
+          case 'dp1': amount = d*0.25; break;
+          case 'dp2': amount = d*0.40; break;
+          case 'dp3': amount = d*0.30; break;
+          case 'dp4': amount = d*0.05; break;
+          case 'cp1': amount = f*0.45; break;
+          case 'cp2': amount = f*0.25; break;
+          case 'cp3': amount = f*0.25; break;
+          case 'cp4': amount = f*0.05; break;
+        }
+        contractSum += amount;
+        cell.textContent = amount ? fmt.format(amount) : '—';
+      }
+
+      byId('contractTotal').value = contractSum ? fmt.format(contractSum) : '';
+      byId('tfootContract').textContent = contractSum ? fmt.format(contractSum) : '';
+
+      const honorarium = Number(byId('hp1').value)||0;
+      const grand = contractSum + honorarium;
+      byId('tfootGrand').textContent = fmt.format(grand);
+
+      const diff = Math.abs(total - contractSum);
+      const matchMsg = byId('matchMsg');
+      if(total===0){
+        matchMsg.textContent = '';
+        matchMsg.className = 'small';
+      }else if(diff <= 0.01){
+        matchMsg.textContent = 'Looks good: totals match input budget.';
+        matchMsg.className = 'ok small';
+      }else{
+        matchMsg.textContent = 'Warning: totals do not match the input budget.';
+        matchMsg.className = 'danger small';
+      }
+
+      const check = byId('totalCheck');
+      check.textContent = total ? `Entered: ${fmt.format(total)}` : '';
+    }
+
+    function downloadCSV(){
+      const rows = [];
+      rows.push(['Project Title', byId('projectTitle').value]);
+      rows.push(['Fiscal Year', byId('fiscalYear').value]);
+      rows.push(['Total Project Budget', byId('totalBudget').value]);
+      rows.push(['Design Budget (25%)', byId('designBudget').value]);
+      rows.push(['Fabrication Budget (75%)', byId('fabricationBudget').value]);
+      rows.push([]);
+      rows.push(['Code','Benchmark','Trigger','Bucket','% of Bucket','% of Total','Amount (USD)']);
+      for(const tr of tbody.querySelectorAll('tr')){
+        const tds = [...tr.children].map(td => td.textContent.trim().replace(/\s+/g,' '));
+        rows.push(tds);
+      }
+      rows.push([]);
+      rows.push(['Contract Payments Total','', '', '', '', '', byId('tfootContract').textContent]);
+      rows.push(['Honorarium (HP1)','', '', '', '', '', byId('hp1').value || '0']);
+      rows.push(['Grand Total','', '', '', '', '', byId('tfootGrand').textContent]);
+
+      const csv = rows.map(r => r.map(v => /[,\"\n]/.test(v) ? `"${v.replace(/\"/g,'\"\"')}"` : v).join(',')).join('\n');
+      const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const dt = new Date().toISOString().slice(0,10);
+      a.download = `Artist_Payment_Schedule_${dt}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function toast(msg, ok=true){
+      const t = byId('toast');
+      t.classList.remove('hidden');
+      t.textContent = msg;
+      t.style.border = '1px solid ' + (ok ? '#10b981' : '#ef4444');
+    }
+
+    function saveToSheet(){
+      const payload = collectPayload();
+      const btn = byId('saveBtn');
+      btn.disabled = true; btn.textContent = 'Saving...';
+      google.script.run.withSuccessHandler(url => {
+        toast('Saved to Google Sheet. ' + (url ? 'Open sheet: ' + url : ''), true);
+        btn.disabled = false; btn.textContent = 'Save to Google Sheet';
+      }).withFailureHandler(err => {
+        toast('Save failed: ' + err.message, false);
+        btn.disabled = false; btn.textContent = 'Save to Google Sheet';
+      }).saveSchedule(payload);
+    }
+
+    function collectPayload(){
+      const total = Number(byId('totalBudget').value)||0;
+      const d = total*0.25, f = total*0.75;
+      const amounts = {};
+      for(const r of ['dp1','dp2','dp3','dp4','cp1','cp2','cp3','cp4']){
+        // recompute consistent with recalc()
+      }
+      return {
+        timestamp: new Date().toISOString(),
+        projectTitle: byId('projectTitle').value.trim(),
+        fiscalYear: byId('fiscalYear').value.trim(),
+        totalBudget: total,
+        honorarium: Number(byId('hp1').value)||0,
+        notes: byId('notes').value.trim(),
+        designBudget: d,
+        fabricationBudget: f,
+        dp1: d*0.25, dp2: d*0.40, dp3: d*0.30, dp4: d*0.05,
+        cp1: f*0.45, cp2: f*0.25, cp3: f*0.25, cp4: f*0.05,
+        contractTotal: d*(0.25+0.40+0.30+0.05) + f*(0.45+0.25+0.25+0.05),
+        grandTotal: (d*(0.25+0.40+0.30+0.05) + f*(0.45+0.25+0.25+0.05)) + (Number(byId('hp1').value)||0)
+      };
+    }
+
+    // Init
+    buildTable();
+    byId('totalBudget').addEventListener('input', recalc);
+    byId('hp1').addEventListener('input', recalc);
+  </script>
+</body>
+</html>
